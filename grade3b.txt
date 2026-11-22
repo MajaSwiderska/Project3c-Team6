@@ -1,0 +1,42 @@
+COMP 371 Project 3b – Team 6
+
+Repository: Team_6
+Commit reviewed: 59da390459c00c0cfdee5f01ba5dc98c99f4ea7b (59da390)
+Branch: main
+Working-tree status: clean
+Submission status: Provisional (no p3b tag found; evaluated commit 59da390 on main; pending Sakai submission hash verification)
+
+1. Variable: 1/1
+- Evidence: behaviors.scala line 107 and MiniJsRepl.scala line 22 retrieve variable from store, throwing NoSuchFieldException when unbound. Wrapped in Try.
+- Issues: None.
+
+2. Assignment: 1/1
+- Evidence: behaviors.scala lines 125-128 and MiniJsRepl.scala lines 24-27 evaluate RHS, store in mutable map, and return Num(0).
+- Issues: None.
+
+3. Conditional: 0.5/0.5
+- Evidence: behaviors.scala lines 131-133 and MiniJsRepl.scala lines 29-34 check guard != 0 and evaluate selected branch, returning its value.
+- Issues: None.
+
+4. Loop: 0.5/0.5
+- Evidence: behaviors.scala lines 136-140 and MiniJsRepl.scala lines 35-39 execute while guard != 0, updating store, and return Num(0).
+- Issues: None.
+
+5. Block: 1/1
+- Evidence: behaviors.scala lines 143-146 and MiniJsRepl.scala lines 41-45 execute statements in order, returning the last statement's value or Num(0).
+- Issues: None.
+
+6. Testing: 1.75/2
+- Tests inspected: TestInterpreter.scala (14 tests), TestMiniJsNegative.scala (10 tests), TestToJson.scala, TestUnparser.scala, TestCombinatorParser.scala, Test.scala.
+- Test command and actual results: `sbt test` -> 52 tests run, 52 succeeded, 0 failed. Exit code 0.
+- Coverage strengths: TestInterpreter directly covers all 5 constructs, empty blocks, untaken branches, loop termination, and runtime failures.
+- Missing or weak tests: No automated tests for REPL session memory persistence across multiple interactive lines (-0.25).
+
+7. REPL Integration: 1/1
+- Evidence: MiniJsRepl.scala displays Memory: before parsing/evaluating and after evaluation, prints evaluation result wrapped in Try, and keeps store intact across inputs. All 4 handout examples pass.
+- Issues: None.
+
+TOTAL: 6.75/7
+
+Overall feedback:
+- Clean, robust implementation with solid interpreter tests and complete REPL integration.
