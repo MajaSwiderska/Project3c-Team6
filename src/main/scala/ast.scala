@@ -12,6 +12,8 @@ enum Expr derives CanEqual:
   case Times(left: Expr, right: Expr) //a * b
   case Div(left: Expr, right: Expr) //a / b
   case Mod(left: Expr, right: Expr) //a % b
+  case Struct(fields: List[(String, Expr)]) //{ a: 3, b: 4}
+  case Struct(targey: Expr, field: String) //x.a chained by nesting
 
 //Statements: the imperative stuff(assign, if, while, blocks)
 //Statements are seperate from expressions because they don't produce a value, they just do something
@@ -19,7 +21,7 @@ enum Expr derives CanEqual:
 //It also lets us next blocks inside blocks with no extra case
 enum Stmt derives CanEqual:
   case ExprStmt(expr: Expr) //expression ";"
-  case Assign(target: Expr.Variable, expr: Expr)  //"x = expr ;"
+  case Assign(root: String, path: List[String], expr: Expr)  //x.a.b = expr;
   case Cond(guard: Expr, thenBranch: Block, elseBranch: Block)  //if (e) block [else block]
   case Loop(guard: Expr, body: Block) //while (e) block
   case Block(stmts: Stmt*)  // { stmt* }
