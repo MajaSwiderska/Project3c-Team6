@@ -35,14 +35,17 @@ object StatementParser extends JavaTokenParsers:
 
     private def digits: Parser[String] = "\\d+".r
 
-    //factor ::= wholeNumber | ident| "+" factor | "-" factor | "(" expression ")"
-    //`~>` keeps only the right result(drops the "+"), `<~` keeps only the left (drops the ")"). Useful for ignoring punctuations
+    // factor ::= ident { "." ident }* | number | "+" factor | "-" factor | "(" expr ")" | struct
     def factor: Parser[Expr] = 
         digits ^^ (s => Constant(s.toInt))
-        | identifier ^^ (s => Variable(s))
+        | identifier ~ rep("." ~> identifier) ^^ {
+            case root ~ Nil => Variable(root)
+            case root ~ f :: fs => (f :: fs).foldLeft[Expr](Variable(root))(Select(_,_))
+            }
         | "+" ~> factor
         | "-" ~> factor ^^ (e => UMinus(e))
         | "(" ~> expression <~ ")"
+        | struct
 
     //Statments
     //block ::= "{" statement* "}"
@@ -50,10 +53,20 @@ object StatementParser extends JavaTokenParsers:
     def block: Parser[Block] =
         "{" ~> rep(statement) <~ "}" ^^ (ss => Block(ss*))
 
-    //assignment ::= ident "=" expressions ";"
+    // assignment ::= ident { "." ident }* "=" expression ";"
     def assignment: Parser[Assign] =
-        (identifier <~ "=") ~ (expression <~ ";") ^^
-            { case name ~ e => Assign(Variable(name), e) }
+        (identifier ~ rep("." ~> identifier)) ~ ("=" ~> expression <~ ";") ^^ {
+            case (root ~ Nil) ~ e => Assign(root, Nil, e)
+            case (root ~ f :: fs) ~ e => Assign(root, f :: fs, e)
+        }
+
+    // struct ::= "{" "}" | "{" field { "," field }* "}"
+    def struct: Parser[Expr] = 
+        "{" ~> repsep(field, ",") <~ "}" ^^ (fs => Struct(fs))
+
+    // field  ::= ident ":" expr
+    def field: 
+        (identifier <~ ":") ~ expression ^^ { case n ~ e => (n, e) }
 
     //conditional ::= "if" "(" expression ")" block [ "else" block] `opt` gives Some(block) if else is there, none if not
     //Missing else becomes an empty Block() so every Cond has two branches
