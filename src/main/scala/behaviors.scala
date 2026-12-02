@@ -8,6 +8,7 @@ import Stmt.*
 //Runtime value, for now, the only alternatibe is an integer
 enum Value derives CanEqual:
   case Num(value: Int)
+  case Ins(fields: scala.collection.mutable.Map[String, Value])
 
 //mutable store mapping variable names to runtime values
 type Store = scala.collection.mutable.Map[String, Value]
@@ -28,6 +29,8 @@ object behaviors:
     case Times(l, r) => evaluateR(l) * evaluateR(r)
     case Div(l, r)   => evaluateR(l) / evaluateR(r)
     case Mod(l, r)   => evaluateR(l) % evaluateR(r)
+    case Struct(_)   => throw new UnsupportedOperationException("Struct needs store")
+    case Select(_, _) => throw new UnsupportedOperationException("Select needs store")
 
   def evaluate(e: Expr): Try[Int] = Try(evaluateR(e))
 
@@ -41,6 +44,8 @@ object behaviors:
     case Times(l, r) => 1 + size(l) + size(r)
     case Div(l, r)   => 1 + size(l) + size(r)
     case Mod(l, r)   => 1 + size(l) + size(r)
+    case Struct(fields) => 1 + fields.map((_, e) => size(e)).sum
+    case Select(t, _) => 1 + size(t)
 
   //Height: longest root to leaf path, leaves counts as 1
   def height(e: Expr): Int = e match
@@ -52,6 +57,8 @@ object behaviors:
     case Times(l, r) => 1 + math.max(height(l), height(r))
     case Div(l, r)   => 1 + math.max(height(l), height(r))
     case Mod(l, r)   => 1 + math.max(height(l), height(r))
+    case Struct(fields) => 1 + (if fields.isEmpty then 0 else fields.map((_, e) => height(e)).max)
+    case Select(t, _)   => 1 + height(t)
 
   //JSON for expressions
   def toJson(e: Expr): JValue = e match
@@ -62,6 +69,15 @@ object behaviors:
     case UMinus(r)   => JObject(e.productPrefix -> toJson(r))
     //n-ary case: {"Plus": [child1, child2]} etc
     //productPrefic gives the case name, productElement(i) gives children
+    case Struct(fields) =>
+      JObject("Struct" -> JObject(
+        fields.map((n, fe) => n -> toJson(fe))*
+      ))
+    case Select(t, f) =>
+      JObject("Select" -> JObject(
+        "target" -> toJson(t),
+        "field"  -> JString(f)
+      ))
     case p =>
       JObject(p.productPrefix -> JArray(
         (0 until p.productArity).map(i =>
@@ -72,9 +88,17 @@ object behaviors:
   def toJson(s: Stmt): JValue = s match
     case ExprStmt(e) =>
       JObject("ExprStmt" -> toJson(e))
-    case Assign(Variable(n), e) =>
-      //keeps the variable name separate from RHS so the JSON is readable
-      JObject("Assign" -> JObject("Variable" -> JString(n), "expr" -> toJson(e)))
+    case Assign(root, Nil, e) =>
+      JObject("Assign" -> JObject(
+        "root" -> JString(root),
+        "expr" -> toJson(e)
+      ))
+    case Assign(root, path, e) =>
+      JObject("Assign" -> JObject(
+        "root" -> JString(root),
+        "path" -> JArray(path.map(JString(_)).toList),
+        "expr" -> toJson(e)
+      ))
     case Cond(g, t, e) =>
       JObject("Cond" -> JObject(
         "guard" -> toJson(g),
@@ -97,20 +121,36 @@ object behaviors:
   //the specs example output shows Num(0) for these
   private def void: Value = Value.Num(0)
 
+  private def asNum(v: Value): Int = v match
+    case Value.Num(n) => n
+    case Value.Ins(_) =>
+      throw new IllegalArgumentException(s"expected number, got structure: $v")
+
   //evaluate a single expression against the store, variable look themselves up in the store
   //a missing variable throws NoSuchFieldException
-  def evalExpr(e: Expr, store: Store): Int = e match
-    case Constant(c) => c
+  def evalExpr(e: Expr, store: Store): Value = e match
+    case Constant(c) => Value.Num(c)
     case Variable(n) =>
-      //getOrElse, if not in store throw NoSuchFieldException
-       // .asInstanceOf[Value.Num] unwraps Num so we can access .value.
-      store.getOrElse(n, throw new NoSuchFieldException(n)).asInstanceOf[Value.Num].value
-    case UMinus(r) => -evalExpr(r, store)
-    case Plus(l, r) => evalExpr(l, store) + evalExpr(r, store)
-    case Minus(l, r) => evalExpr(l, store) - evalExpr(r, store)
-    case Times(l, r) => evalExpr(l, store) * evalExpr(r, store)
-    case Div(l, r) => evalExpr(l, store) / evalExpr(r, store)
-    case Mod(l, r) => evalExpr(l, store) % evalExpr(r, store)
+      store.getOrElse(n, throw new NoSuchFieldException(n))
+    case UMinus(r) => Value.Num(-asNum(evalExpr(r, store)))
+    case Plus(l, r) => Value.Num(asNum(evalExpr(l, store)) + asNum(evalExpr(r, store)))
+    case Minus(l, r) => Value.Num(asNum(evalExpr(l, store)) - asNum(evalExpr(r, store)))
+    case Times(l, r) => Value.Num(asNum(evalExpr(l, store)) * asNum(evalExpr(r, store)))
+    case Div(l, r) => Value.Num(asNum(evalExpr(l, store)) / asNum(evalExpr(r, store)))
+    case Mod(l, r) => Value.Num(asNum(evalExpr(l, store)) % asNum(evalExpr(r, store)))
+    case Struct(fields) =>
+      val m: scala.collection.mutable.Map[String, Value] =
+      scala.collection.mutable.Map.empty
+      for (n, fe) <- fields do m(n) = evalExpr(fe, store)
+      Value.Ins(m)
+    case Select(target, field) =>
+      val t = evalExpr(target, store)
+      t match
+        case Value.Ins(fields) =>
+          fields.getOrElse(field, throw new NoSuchFieldException(s".$field"))
+        case _ =>
+          throw new IllegalArgumentException(
+            s"cannot select .$field on non-structure: $t")
 
   //evaluate a statement against the store and return its value
   //void producing statements return Num(0)
@@ -120,21 +160,44 @@ object behaviors:
     case ExprStmt(e) =>
       evalExpr(e, store)
       void
-    //"x = expr ;" evaluate RHS, store it in the mutable map, produce void
-    //if x is new the map just adds it
-    case Assign(Variable(n), e) =>
+    
+    case Assign(root, Nil, e) =>
       val v = evalExpr(e, store)
-      store(n) = Value.Num(v)
+      store(root) = v
       void
+
+    case Assign(root, path, e) =>
+      val v = evalExpr(e, store)
+      def setField(current: Value, remaining: List[String]): Unit =
+        (current, remaining) match
+          case (Value.Ins(fields), last :: Nil) =>
+            fields(last) = v
+          case (Value.Ins(fields), h :: rest) =>
+            fields.get(h) match
+              case Some(next) => setField(next, rest)
+              case None =>
+                val fresh: scala.collection.mutable.Map[String, Value] =
+                  scala.collection.mutable.Map.empty
+                val ins = Value.Ins(fresh)
+                fields(h) = ins
+                setField(ins, rest)
+          case _ =>
+            throw new IllegalArgumentException(
+              s"cannot assign field on non-structure: $current")
+      val rootVal = store.getOrElse(root,
+        throw new NoSuchFieldException(root))
+      setField(rootVal, path)
+      void
+
     //"ig (guard) then else else" evaluate guard, run chosen branch
     //nonzero = true. zero = false
     case Cond(g, t, e) =>
-      if evalExpr(g, store) != 0 then evaluate(t, store)
+      if asNum(evalExpr(g, store)) != 0 then evaluate(t, store)
       else evaluate(e, store)
     //"while (guard) body" loop until guard is falsy
     //the () at the end makes the loop bodys type Unit, which avoids a "discarded non-Unit value" warning
     case Loop(g, b) =>
-      while evalExpr(g, store) != 0 do 
+      while asNum(evalExpr(g, store)) != 0 do 
         evaluate(b, store)
         ()
       void

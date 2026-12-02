@@ -38,10 +38,10 @@ object StatementParser extends JavaTokenParsers:
     // factor ::= ident { "." ident }* | number | "+" factor | "-" factor | "(" expr ")" | struct
     def factor: Parser[Expr] = 
         digits ^^ (s => Constant(s.toInt))
-        | identifier ~ rep("." ~> identifier) ^^ {
-            case root ~ Nil => Variable(root)
-            case root ~ f :: fs => (f :: fs).foldLeft[Expr](Variable(root))(Select(_,_))
-            }
+        | (identifier ~ rep("." ~> identifier) ^^ {
+            case root ~ Nil        => Variable(root)
+            case root ~ (f :: fs)  => (f :: fs).foldLeft[Expr](Variable(root))(Select(_, _))
+        })
         | "+" ~> factor
         | "-" ~> factor ^^ (e => UMinus(e))
         | "(" ~> expression <~ ")"
@@ -57,7 +57,7 @@ object StatementParser extends JavaTokenParsers:
     def assignment: Parser[Assign] =
         (identifier ~ rep("." ~> identifier)) ~ ("=" ~> expression <~ ";") ^^ {
             case (root ~ Nil) ~ e => Assign(root, Nil, e)
-            case (root ~ f :: fs) ~ e => Assign(root, f :: fs, e)
+            case (root ~ (f :: fs)) ~ e => Assign(root, f :: fs, e)
         }
 
     // struct ::= "{" "}" | "{" field { "," field }* "}"
@@ -65,7 +65,7 @@ object StatementParser extends JavaTokenParsers:
         "{" ~> repsep(field, ",") <~ "}" ^^ (fs => Struct(fs))
 
     // field  ::= ident ":" expr
-    def field: 
+    def field: Parser[(String, Expr)] =
         (identifier <~ ":") ~ expression ^^ { case n ~ e => (n, e) }
 
     //conditional ::= "if" "(" expression ")" block [ "else" block] `opt` gives Some(block) if else is there, none if not

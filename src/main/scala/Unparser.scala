@@ -47,7 +47,7 @@ object Unparser:
         "{" + fields.map((n, e) => s"$n: ${renderExpr(e)}").mkString(", ") + "}"
 
       case Select(target, field) =>
-        s"{renderExpr(target)}.$field"
+        s"${renderExpr(target)}.$field"
 
   private def renderStmt(stmt: Stmt, indent: Int): String =
     stmt match
