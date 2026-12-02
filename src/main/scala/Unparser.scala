@@ -43,13 +43,24 @@ object Unparser:
       case Mod(left, right) =>
         s"(${renderExpr(left)} % ${renderExpr(right)})"
 
+      case Struct(fields) =>
+        "{" + fields.map((n, e) => s"$n: ${renderExpr(e)}").mkString(", ") + "}"
+
+      case Select(target, field) =>
+        s"{renderExpr(target)}.$field"
+
   private def renderStmt(stmt: Stmt, indent: Int): String =
     stmt match
       case ExprStmt(expr) =>
         spaces(indent) + renderExpr(expr) + ";"
 
-      case Assign(Variable(name), expr) =>
-        spaces(indent) + s"$name = ${renderExpr(expr)};"
+      //Assign now has a path. Nil path = plain x = expr;
+      case Assign(root, Nil, expr) =>
+        spaces(indent) + s"$root = ${renderExpr(expr)};"
+
+      //non-empty path = x.a.b = expr;
+      case Assign(root, path, expr) =>
+        spaces(indent) + root + path.map("." + _).mkString + s" = ${renderExpr(expr)};"
 
       case Cond(guard, thenBranch, elseBranch) =>
         val prefix = spaces(indent) + s"if (${renderExpr(guard)}) "
