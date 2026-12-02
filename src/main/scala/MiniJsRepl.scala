@@ -7,48 +7,18 @@ import StatementParser.*
 import Expr.*
 import Stmt.*
 import Value.*
-
-import behaviors.{evalExpr, toJson}
+import behaviors.*
 import org.json4s.native.JsonMethods.{pretty, render}
 
 // Read-eval-print loop for MiniJS.
 object MiniJsRepl:
-    private val store: Store = mutable.Map.empty
-    // Interpret statements using the mutable store.
-    // Expressions produce their integer value; assignments and loops are void.
-    // A block produces the value of its last statement.
-    def interpret(statement: Stmt, store: Store): Value = statement match
-        case ExprStmt(expr) =>
-            Num(evalExpr(expr, store))
-
-        case Assign(Variable(name), expr) =>
-            val value = evalExpr(expr, store)
-            store(name) = Num(value)
-            Num(0)
-
-        case Cond(guard, thenBranch, elseBranch) =>
-            if evalExpr(guard, store) != 0 then
-                interpret(thenBranch, store)
-            else
-                interpret(elseBranch, store)
-
-        case Loop(guard, body) =>
-            while evalExpr(guard, store) != 0 do
-                interpret(body, store)
-                ()
-            Num(0)
-
-        case Block(statements*) =>
-            var result: Value = Num(0)
-            for current <- statements do
-                result = interpret(current, store)
-            result
 
     // Process one line of input (or one shell argument).
     def process(input: String): Unit =
         println("You entered: " + input)
 
-            println("Memory: " + store)
+        val store: Store = mutable.Map.empty
+        println("Memory: " + store)
 
         // Parse the complete input as a program.
         parseAll(program, input) match
@@ -60,10 +30,14 @@ object MiniJsRepl:
                 println("The unparsed statements are:")
                 println(Unparser.unparse(ast))
 
-                // Keep interpretation failures from terminating the REPL.
-                val tryResult = Try(interpret(ast: Stmt, store))
+                val visibleStore: Store = mutable.Map.empty
+                val tryResult = try
+                    val r = evaluate(ast: Stmt, visibleStore)
+                    scala.util.Success(r)
+                catch case ex: Throwable => scala.util.Failure(ex)
+
                 println("It evaluates to " + tryResult)
-                println("Memory: " + store)
+                println("Memory: " + visibleStore)
 
             case Failure(msg, _) => println("Couldn't parse: " + msg)
             case Error(msg, _)   => println("Parse error: " + msg)

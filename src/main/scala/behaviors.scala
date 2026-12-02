@@ -140,7 +140,7 @@ object behaviors:
     case Mod(l, r) => Value.Num(asNum(evalExpr(l, store)) % asNum(evalExpr(r, store)))
     case Struct(fields) =>
       val m: scala.collection.mutable.Map[String, Value] =
-      scala.collection.mutable.Map.empty
+        scala.collection.mutable.Map.empty
       for (n, fe) <- fields do m(n) = evalExpr(fe, store)
       Value.Ins(m)
     case Select(target, field) =>
@@ -159,7 +159,6 @@ object behaviors:
     //"expr ; " evaluate for side effects, produce void
     case ExprStmt(e) =>
       evalExpr(e, store)
-      void
     
     case Assign(root, Nil, e) =>
       val v = evalExpr(e, store)

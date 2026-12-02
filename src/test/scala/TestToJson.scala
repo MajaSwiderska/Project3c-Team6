@@ -24,17 +24,17 @@ class TestToJson extends AnyFunSuite:
       JObject("UMinus" -> JInt(3)).toString)
 
   test("Assign to JSON"):
-    assert(toJson(Assign(Variable("x"), Constant(5))).toString ==
+    assert(toJson(Assign("x", Nil, Constant(5))).toString ==
       JObject("Assign" -> JObject(
-        "Variable" -> JString("x"),
-        "expr"     -> JInt(5)
+        "root" -> JString("x"),
+        "expr" -> JInt(5)
       )).toString)
 
   test("Block to JSON is a JArray of statements"):
-    assert(toJson(Block(Assign(Variable("x"), Constant(5)))).toString ==
+    assert(toJson(Block(Assign("x", Nil, Constant(5)))).toString ==
       JObject("Block" -> JArray(List(
         JObject("Assign" -> JObject(
-          "Variable" -> JString("x"),
+          "root" -> JString("x"),
           "expr"     -> JInt(5)
         ))
       ))).toString)
