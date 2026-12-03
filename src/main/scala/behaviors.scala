@@ -126,6 +126,11 @@ object behaviors:
     case Value.Ins(_) =>
       throw new IllegalArgumentException(s"expected number, got structure: $v")
 
+  //JavaScript-style truthiness: zero is false, nonzero numbers and structures are true
+  private def isTruthy(v: Value): Boolean = v match
+    case Value.Num(n) => n != 0
+    case Value.Ins(_) => true
+
   //evaluate a single expression against the store, variable look themselves up in the store
   //a missing variable throws NoSuchFieldException
   def evalExpr(e: Expr, store: Store): Value = e match
@@ -189,17 +194,18 @@ object behaviors:
       void
 
     //"ig (guard) then else else" evaluate guard, run chosen branch
-    //nonzero = true. zero = false
     case Cond(g, t, e) =>
-      if asNum(evalExpr(g, store)) != 0 then evaluate(t, store)
+      if isTruthy(evalExpr(g, store)) then evaluate(t, store)
       else evaluate(e, store)
+
     //"while (guard) body" loop until guard is falsy
     //the () at the end makes the loop bodys type Unit, which avoids a "discarded non-Unit value" warning
     case Loop(g, b) =>
-      while asNum(evalExpr(g, store)) != 0 do 
+      while isTruthy(evalExpr(g, store)) do 
         evaluate(b, store)
         ()
       void
+
     //"{ stmt* }" run in order, return value of last statement.
     //empty block returns void (matches the spec's Num(0)).
     case Block(ss*) =>

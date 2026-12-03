@@ -4,7 +4,6 @@ import scala.io.Source
 import scala.collection.mutable
 import scala.util.Try
 import StatementParser.*
-import Expr.*
 import Stmt.*
 import Value.*
 import behaviors.*
@@ -13,11 +12,17 @@ import org.json4s.native.JsonMethods.{pretty, render}
 // Read-eval-print loop for MiniJS.
 object MiniJsRepl:
 
-    // Process one line of input (or one shell argument).
+    // Persistent memory shared by all REPL commands.
+    private val store: Store = mutable.Map.empty[String, Value]
+
+    // Reset memory when starting a new REPL integration test.
+    private[expressions] def reset(): Unit =
+        store.clear()
+
+    // Process one line of input (or one complete program).
     def process(input: String): Unit =
         println("You entered: " + input)
 
-        val store: Store = mutable.Map.empty
         println("Memory: " + store)
 
         // Parse the complete input as a program.
@@ -25,22 +30,27 @@ object MiniJsRepl:
             case Success(ast, _) =>
                 println("The parsed statements are:")
                 println(ast)
+
                 println("The corresponding JSON structure is:")
                 println(pretty(render(toJson(ast))))
+
                 println("The unparsed statements are:")
                 println(Unparser.unparse(ast))
 
-                val visibleStore: Store = mutable.Map.empty
-                val tryResult = try
-                    val r = evaluate(ast: Stmt, visibleStore)
-                    scala.util.Success(r)
-                catch case ex: Throwable => scala.util.Failure(ex)
+                // Evaluate using the persistent store.
+                // Try prevents runtime errors from terminating the REPL.
+                val tryResult = Try {
+                    evaluate(ast: Stmt, store)
+                }
 
                 println("It evaluates to " + tryResult)
-                println("Memory: " + visibleStore)
+                println("Memory: " + store)
 
-            case Failure(msg, _) => println("Couldn't parse: " + msg)
-            case Error(msg, _)   => println("Parse error: " + msg)
+            case Failure(msg, _) =>
+                println("Couldn't parse: " + msg)
+
+            case Error(msg, _) =>
+                println("Parse error: " + msg)
 
     // If given an argument, treat it as a one-shot program.
     // Otherwise, read standard input line by line.
@@ -53,4 +63,5 @@ object MiniJsRepl:
                 process(line)
                 print("minijs> ")
             }
+
 end MiniJsRepl
