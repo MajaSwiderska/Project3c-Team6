@@ -9,6 +9,7 @@ import Stmt.*
 enum Value derives CanEqual:
   case Num(value: Int)
   case Ins(fields: scala.collection.mutable.Map[String, Value])
+  case Fn(params: List[String], body: Block, env: Store)
 
 //mutable store mapping variable names to runtime values
 type Store = scala.collection.mutable.Map[String, Value]
@@ -31,6 +32,8 @@ object behaviors:
     case Mod(l, r)   => evaluateR(l) % evaluateR(r)
     case Struct(_)   => throw new UnsupportedOperationException("Struct needs store")
     case Select(_, _) => throw new UnsupportedOperationException("Select needs store")
+    case Closure(_, _) => throw new UnsupportedOperationException("Closure needs store")
+    case Call(_, _) => throw new UnsupportedOperationException("Call needs store")
 
   def evaluate(e: Expr): Try[Int] = Try(evaluateR(e))
 
@@ -46,6 +49,15 @@ object behaviors:
     case Mod(l, r)   => 1 + size(l) + size(r)
     case Struct(fields) => 1 + fields.map((_, e) => size(e)).sum
     case Select(t, _) => 1 + size(t)
+    case Closure(_, body) => 1 + sizeStmt(body)
+    case Call(r, args) => 1 + size(t) + args.map(size).sum
+
+  private def sizeStmt(s: Stmt): Int = s match
+    case ExprStmt(e) => 1 + size(e)
+    case Assign(_, _, e) => 1 + size(e)
+    case Cond(g, t, e) => 1 + size(g) + sizeStmt(t) + sizeStmt(e)
+    case Loop(g, b) => 1 + size(g) + sizeStmt(b)
+    case Block(ss*) => 1 + ss.map(sizeStmt).sum
 
   //Height: longest root to leaf path, leaves counts as 1
   def height(e: Expr): Int = e match
@@ -59,6 +71,15 @@ object behaviors:
     case Mod(l, r)   => 1 + math.max(height(l), height(r))
     case Struct(fields) => 1 + (if fields.isEmpty then 0 else fields.map((_, e) => height(e)).max)
     case Select(t, _)   => 1 + height(t)
+    case Closure(_, body) => 1 + heightStmt(body)
+    case Call(t, args) => 1 + math.max(height(t), if args.isEmpty then 0 else args.map(height).max)
+
+  private def heightStmt(s: Stmt): Int = s match
+    case ExprStmt(e) => 1 + height(e)
+    case Assign(_, _, e) => 1 + height(e)
+    case Cond(g, t, e) => 1 + math.max(height(g), math.max(heightStmt(t), heightStmt(e)))
+    case Loop(g, b) => 1 + math.max(height(g), heightStmt(b))
+    case Block(ss*) => 1 + (if ss.isEmpty then 0 else ss.map(heightStmt).max)
 
   //JSON for expressions
   def toJson(e: Expr): JValue = e match
@@ -82,6 +103,15 @@ object behaviors:
       JObject(p.productPrefix -> JArray(
         (0 until p.productArity).map(i =>
           toJson(p.productElement(i).asInstanceOf[Expr])).toList
+      ))
+    case Closure(params, body) =>
+      JObject("Closure" -> JObject(
+        "params" -> JArray(params.map(JString(_)).toList)
+      ))
+    case Call(target, args) =>                                               
+      JObject("Call" -> JObject(
+        "target" -> toJson(target),
+        "args"   -> JArray(args.map(toJson(_)).toList)
       ))
 
   //JSON for statements
@@ -153,9 +183,33 @@ object behaviors:
       t match
         case Value.Ins(fields) =>
           fields.getOrElse(field, throw new NoSuchFieldException(s".$field"))
+          case Value.Fn(params, body, env) =>
+              val boundEnv: Store = scala.collection.mutable.Map(env.toSeq*)
+              boundEnv("this") = t
+              Value.Fn(params, body, boundEnv)
+            case other => other
         case _ =>
-          throw new IllegalArgumentException(
-            s"cannot select .$field on non-structure: $t")
+          throw new IllegalArgumentException(s"cannot select .$field on $t")
+    case Closure(params, body) =>
+      Value.Fn(params, body, store)
+    case Call(target, args) =>
+      val callee = evalExpr(target, store)
+      callee match
+        case Value.Fn(params, body, env) =>
+          if params.length != args.length then
+            throw new IllegalArgumentException(
+              s"arity mismatch: expected ${params.length}, got ${args.length}")
+          val argVals = args.map(a => evalExpr(a, store))
+          val callEnv: Store = scala.collection.mutable.Map(env.toSeq*)
+          for (p, v) <- params.zip(argVals) do callEnv(p) = v
+          evalBlock(body, callEnv)
+        case _ => throw new IllegalArgumentException(s"not callable: $callee")
+
+  private def evalBlock(b: Block, store: Store): Value = b match
+    case Block(ss*) =>
+      var result: Value = void
+      for st <- ss do result = evaluate(st, store)
+      result
 
   //evaluate a statement against the store and return its value
   //void producing statements return Num(0)
