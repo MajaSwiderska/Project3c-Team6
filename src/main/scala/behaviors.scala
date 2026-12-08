@@ -50,7 +50,7 @@ object behaviors:
     case Struct(fields) => 1 + fields.map((_, e) => size(e)).sum
     case Select(t, _) => 1 + size(t)
     case Closure(_, body) => 1 + sizeStmt(body)
-    case Call(r, args) => 1 + size(t) + args.map(size).sum
+    case Call(t, args) => 1 + size(t) + args.map(size).sum
 
   private def sizeStmt(s: Stmt): Int = s match
     case ExprStmt(e) => 1 + size(e)
@@ -99,11 +99,6 @@ object behaviors:
         "target" -> toJson(t),
         "field"  -> JString(f)
       ))
-    case p =>
-      JObject(p.productPrefix -> JArray(
-        (0 until p.productArity).map(i =>
-          toJson(p.productElement(i).asInstanceOf[Expr])).toList
-      ))
     case Closure(params, body) =>
       JObject("Closure" -> JObject(
         "params" -> JArray(params.map(JString(_)).toList)
@@ -112,6 +107,11 @@ object behaviors:
       JObject("Call" -> JObject(
         "target" -> toJson(target),
         "args"   -> JArray(args.map(toJson(_)).toList)
+      ))
+    case p =>
+      JObject(p.productPrefix -> JArray(
+        (0 until p.productArity).map(i =>
+          toJson(p.productElement(i).asInstanceOf[Expr])).toList
       ))
 
   //JSON for statements
@@ -160,6 +160,7 @@ object behaviors:
   private def isTruthy(v: Value): Boolean = v match
     case Value.Num(n) => n != 0
     case Value.Ins(_) => true
+    case Value.Fn(_, _, _) => true
 
   //evaluate a single expression against the store, variable look themselves up in the store
   //a missing variable throws NoSuchFieldException
@@ -182,8 +183,8 @@ object behaviors:
       val t = evalExpr(target, store)
       t match
         case Value.Ins(fields) =>
-          fields.getOrElse(field, throw new NoSuchFieldException(s".$field"))
-          case Value.Fn(params, body, env) =>
+          fields.getOrElse(field, throw new NoSuchFieldException(s".$field")) match
+            case Value.Fn(params, body, env) =>
               val boundEnv: Store = scala.collection.mutable.Map(env.toSeq*)
               boundEnv("this") = t
               Value.Fn(params, body, boundEnv)
@@ -204,7 +205,6 @@ object behaviors:
           for (p, v) <- params.zip(argVals) do callEnv(p) = v
           evalBlock(body, callEnv)
         case _ => throw new IllegalArgumentException(s"not callable: $callee")
-
   private def evalBlock(b: Block, store: Store): Value = b match
     case Block(ss*) =>
       var result: Value = void

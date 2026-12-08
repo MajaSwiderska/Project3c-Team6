@@ -14,7 +14,7 @@ enum Expr derives CanEqual:
   case Mod(left: Expr, right: Expr) //a % b
   case Struct(fields: List[(String, Expr)]) //{ a: 3, b: 4}
   case Select(target: Expr, field: String) //x.a chained by nesting
-  case Closure(params: List[String], body: Block)
+  case Closure(params: List[String], body: Stmt.Block)
   case Call(target: Expr, args: List[Expr])
 
 //Statements: the imperative stuff(assign, if, while, blocks)

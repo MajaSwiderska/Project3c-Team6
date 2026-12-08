@@ -12,7 +12,7 @@ object StatementParser extends JavaTokenParsers:
 
     //Can't use "if"/"else"/"while" as variable names or else `if (1) {...}` would get parsed as a varaible called `if`.
     //`^?` means parse ident if this predicate holds
-    private val reserved = Set("if", "else", "while")
+    private val reserved = Set("if", "else", "while", "function")
     private def identifier: Parser[String] = 
         ident ^? { case s if !reserved.contains(s) => s }
 
@@ -35,13 +35,28 @@ object StatementParser extends JavaTokenParsers:
 
     private def digits: Parser[String] = "\\d+".r
 
+    private def closureParams: Parser[List[String]] =
+        "(" ~> repsep(identifier, ",") <~ ")"
+
+    private def closureLiteral: Parser[Expr] =
+        "function" ~> closureParams ~ block ^^
+            { case ps ~ b => Closure(ps, b) }
+
     // factor ::= ident { "." ident }* | number | "+" factor | "-" factor | "(" expr ")" | struct
     def factor: Parser[Expr] = 
         digits ^^ (s => Constant(s.toInt))
-        | (identifier ~ rep("." ~> identifier) ^^ {
-            case root ~ Nil        => Variable(root)
-            case root ~ (f :: fs)  => (f :: fs).foldLeft[Expr](Variable(root))(Select(_, _))
-        })
+        | (identifier ~ rep("." ~> identifier) ~ opt("(" ~> repsep(expression, ",") <~ ")")) ^^ {
+            case (root ~ Nil) ~ None =>
+                Variable(root)
+            case (root ~ Nil) ~ Some(args) =>
+                Call(Variable(root), args)
+            case (root ~ (f :: fs)) ~ None =>
+                (f :: fs).foldLeft[Expr](Variable(root))(Select(_, _))
+            case (root ~ (f :: fs)) ~ Some(args) =>
+                val sel = (f :: fs).foldLeft[Expr](Variable(root))(Select(_, _))
+                Call(sel, args)
+          }
+        | closureLiteral
         | "+" ~> factor
         | "-" ~> factor ^^ (e => UMinus(e))
         | "(" ~> expression <~ ")"
